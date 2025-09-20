@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8" />
+<title>Cupom - Bravari Burguer</title>
+<style>
+  :root{
+    --receipt-width-mm:45mm; 
+    --line-spacing-px:13px; 
+  }
+
+  body{
+    font-family: Arial, sans-serif;
+    margin: 16px;
+    background:#f4f4f4;
+  }
+
+  .container{ max-width:900px; margin:0 auto; display:grid; gap:12px; }
+  .panel{ background:#fff; padding:12px; border-radius:8px; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+  label{ display:block; font-size:13px; margin:6px 0 4px; }
+  input[type="text"], input[type="number"]{ padding:6px 8px; width:100%; box-sizing:border-box; font-size:14px; }
+  .row{ display:flex; gap:8px; }
+  .row > *{ flex:1; }
+  table{ width:100%; border-collapse:collapse; }
+  table th, table td{ text-align:left; padding:6px 4px; font-size:13px; }
+  table th{ border-bottom:1px solid #ddd; }
+  .actions{ display:flex; gap:8px; flex-wrap:wrap; }
+  button{ padding:8px 12px; cursor:pointer; border-radius:6px; border:1px solid #bbb; background:#fff; }
+  button.primary{ background:#111; color:#fff; border-color:#111; }
+
+  .receipt-wrap{ margin-top:12px; display:flex; justify-content:flex-start; }
+  .receipt{
+    width:var(--receipt-width-mm);
+    background:white;
+    padding:8px;
+    box-shadow:0 1px 6px rgba(0,0,0,.12);
+    font-family:"Consolas","Lucida Console",monospace;
+    font-size:12px;
+    font-weight:bold;
+    line-height: var(--line-spacing-px);
+    white-space: pre;
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+  }
+
+  @media print{
+    body{ margin:0; padding:0; background:none; }
+    .container > :not(.receipt-wrap){ display:none !important; }
+    .receipt{
+      box-shadow:none;
+      width:45mm;
+      max-width:45mm;
+      margin:0;
+      padding:0 2px;
+      display:block;
+    }
+    @page { size: 45mm auto; margin: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header class="panel">
+    <h1>Gerador de Cupom — Bravari Burguer</h1>
+    <div style="font-size:12px;color:#555">Formato pronto para impressora térmica POS-45.</div>
+  </header>
+
+  <section class="panel">
+    <div class="row">
+      <div>
+        <label>Nº do pedido</label>
+        <input id="pedido" type="text" value="0000" />
+      </div>
+      <div>
+        <label>Espaçamento (px)</label>
+        <input id="espaco" type="number" value="13" min="12" />
+      </div>
+    </div>
+
+    <hr/>
+
+    <div>
+      <label>Adicionar item</label>
+      <div class="row">
+        <input id="qtd" type="number" value="1" min="1" style="max-width:90px" />
+        <input id="desc" type="text" placeholder="Descrição do produto" />
+        <input id="valor" type="number" step="0.01" placeholder="Preço unit." style="max-width:140px" />
+        <button id="addItem">➕ Adicionar</button>
+      </div>
+    </div>
+
+    <div style="margin-top:12px;">
+      <table id="itensTable">
+        <thead><tr><th>QTD</th><th>DESCRIÇÃO</th><th>V. UNIT.</th><th>SUBTOTAL</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <div class="row" style="margin-top:12px;">
+      <div>
+        <label>Desconto (%)</label>
+        <input id="desconto" type="number" value="0" min="0" max="100" />
+      </div>
+      <div>
+        <label>Taxa de Serviço (R$)</label>
+        <input id="taxa" type="number" step="0.01" value="0" />
+      </div>
+    </div>
+
+    <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center;">
+      <div style="font-size:13px">Total atual: R$ <span id="totalView">0,00</span></div>
+      <div class="actions">
+        <button id="limpar">Limpar</button>
+        <button id="gerar" class="primary">Gerar Cupom</button>
+        <button id="imprimir" class="primary">📠 Imprimir</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="receipt-wrap">
+    <div id="receipt" class="receipt"></div>
+  </section>
+</div>
+
+<script>
+(function(){
+  const itens=[];
+  const el={
+    qtd:document.getElementById('qtd'),
+    desc:document.getElementById('desc'),
+    valor:document.getElementById('valor'),
+    addItem:document.getElementById('addItem'),
+    itensTableBody:document.querySelector('#itensTable tbody'),
+    totalView:document.getElementById('totalView'),
+    pedido:document.getElementById('pedido'),
+    espaco:document.getElementById('espaco'),
+    gerar:document.getElementById('gerar'),
+    imprimir:document.getElementById('imprimir'),
+    limpar:document.getElementById('limpar'),
+    receipt:document.getElementById('receipt'),
+    desconto:document.getElementById('desconto'),
+    taxa:document.getElementById('taxa')
+  };
+
+  const fmt=v=>Number(v).toFixed(2).replace('.',',');
+
+  function renderTable(){
+    el.itensTableBody.innerHTML='';
+    let total=0;
+    itens.forEach((it,i)=>{
+      const sub=it.qtd*it.valor;
+      total+=sub;
+      const tr=document.createElement('tr');
+      tr.innerHTML=`<td>${it.qtd}</td>
+        <td>${it.desc}</td>
+        <td>R$ ${fmt(it.valor)}</td>
+        <td>R$ ${fmt(sub)}</td>
+        <td><button data-i="${i}">✖</button></td>`;
+      el.itensTableBody.appendChild(tr);
+    });
+    el.totalView.textContent=fmt(total);
+    el.itensTableBody.querySelectorAll('button').forEach(b=>{
+      b.onclick=()=>{ itens.splice(b.dataset.i,1); renderTable(); }
+    });
+  }
+
+  el.addItem.onclick=()=>{
+    const q=parseInt(el.qtd.value)||0;
+    const d=(el.desc.value||'').trim();
+    const v=parseFloat(el.valor.value)||0;
+    if(!d||q<=0||v<=0){ alert('Preencha corretamente.'); return; }
+    itens.push({qtd:q,desc:d,valor:v});
+    el.desc.value=''; el.valor.value=''; el.qtd.value=1;
+    renderTable();
+  };
+
+  el.limpar.onclick=()=>{ if(confirm('Limpar itens?')){ itens.length=0; renderTable(); } };
+
+  function buildReceipt(){
+    document.documentElement.style.setProperty('--line-spacing-px',(Number(el.espaco.value)||13)+'px');
+    const width=26; 
+    const center=s=>{ if(s.length>=width)return s; const p=Math.floor((width-s.length)/2); return ' '.repeat(p)+s; };
+    const right=(l,r)=>{ const sp=Math.max(1,width-l.length-r.length); return l+' '.repeat(sp)+r; };
+
+    let txt='';
+    txt+='='.repeat(width)+'\n';
+    txt+=center('BRAVARI BURGUER')+'\n';
+    txt+=center('Rua Romano Dallari, 320')+'\n';
+    txt+=center('CNPJ: 00.000.000/0000-00')+'\n';
+    txt+='='.repeat(width)+'\n';
+    txt+=center('CUPOM NAO FISCAL')+'\n';
+    txt+='='.repeat(width)+'\n';
+
+    // Destaque do pedido
+    const pedidoStr='PEDIDO #'+el.pedido.value;
+    const caixa='█'+center(pedidoStr).padEnd(width-2,' ')+'█';
+    txt+=caixa+'\n';
+    txt+='='.repeat(width)+'\n';
+
+    // Data + hora sem "Data:"
+    const d=new Date();
+    const dataHora=d.toLocaleDateString()+" "+d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});
+    txt+=center(dataHora)+'\n';
+
+    txt+='\n'+'-'.repeat(width)+'\n';
+    txt+=right('QTD DESCRIÇÃO','VALOR')+'\n';
+    txt+='-'.repeat(width)+'\n';
+
+    let subtotal=0;
+    itens.forEach(it=>{
+      const s=it.qtd*it.valor; subtotal+=s;
+      let desc=it.desc.length>10?it.desc.slice(0,9)+'…':it.desc;
+      txt+=right((it.qtd+' '+desc), 'R$ '+fmt(s))+'\n';
+    });
+
+    txt+='-'.repeat(width)+'\n';
+    txt+=right('SUBTOTAL','R$ '+fmt(subtotal))+'\n';
+
+    const perc=Number(el.desconto.value)||0;
+    let descVal=subtotal*(perc/100);
+    if(perc>0) txt+=right('DESC '+perc+'%','-R$ '+fmt(descVal))+'\n';
+
+    const taxa=Number(el.taxa.value)||0;
+    if(taxa>0) txt+=right('TAXA SERVIÇO','R$ '+fmt(taxa))+'\n';
+
+    const total=subtotal-descVal+taxa;
+    txt+='='.repeat(width)+'\n';
+    txt+=right('TOTAL','R$ '+fmt(total))+'\n';
+    txt+='='.repeat(width)+'\n\n';
+    txt+=center('*** OBRIGADO! ***')+'\n\n\n\n';
+    el.receipt.textContent=txt;
+    return txt;
+  }
+
+  el.gerar.onclick=()=>{ buildReceipt(); };
+  el.imprimir.onclick=()=>{ buildReceipt(); window.print(); };
+
+  // exemplo inicial
+  renderTable(); buildReceipt();
+})();
+</script>
+</body>
+</html>
